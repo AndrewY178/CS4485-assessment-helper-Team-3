@@ -9,7 +9,6 @@ const acNavItems = [
   { label: 'Observation Template', to: '/template' },
   { label: 'Cycle Setup', to: '/cycle-setup' },
   { label: 'Sign-up Requests', to: '/sign-ups' },
-  { label: 'Create Account', to: '/create-account' },
   { label: 'Observer Selection', to: '/observer-selection' },
   { label: 'Observation Tracking', to: '/tracking' },
   { label: 'KPI Reports', to: '/cycle-kpi-report' },
@@ -161,13 +160,22 @@ export default function Sidebar() {
           ))}
 
         {isACMember && (
-          <AppLink
-            activeClassName="sidebar__link--active"
-            className="sidebar__link sidebar__messages-link"
-            to="/messages"
-          >
-            {messagesLabel()}
-          </AppLink>
+          <>
+            <AppLink
+              activeClassName="sidebar__link--active"
+              className="sidebar__link sidebar__messages-link"
+              to="/messages"
+            >
+              {messagesLabel()}
+            </AppLink>
+            <AppLink
+              activeClassName="sidebar__link--active"
+              className="sidebar__link"
+              to="/create-account"
+            >
+              Create Account
+            </AppLink>
+          </>
         )}
 
         {isFaculty && (
