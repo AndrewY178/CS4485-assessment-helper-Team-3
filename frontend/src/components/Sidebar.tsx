@@ -160,13 +160,22 @@ export default function Sidebar() {
           ))}
 
         {isACMember && (
-          <AppLink
-            activeClassName="sidebar__link--active"
-            className="sidebar__link sidebar__messages-link"
-            to="/messages"
-          >
-            {messagesLabel()}
-          </AppLink>
+          <>
+            <AppLink
+              activeClassName="sidebar__link--active"
+              className="sidebar__link sidebar__messages-link"
+              to="/messages"
+            >
+              {messagesLabel()}
+            </AppLink>
+            <AppLink
+              activeClassName="sidebar__link--active"
+              className="sidebar__link"
+              to="/create-account"
+            >
+              Create Account
+            </AppLink>
+          </>
         )}
 
         {isFaculty && (
