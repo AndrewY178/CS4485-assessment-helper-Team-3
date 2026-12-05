@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError } from '../../api/auth'
-import { getFeedback, saveFeedback } from '../../api/feedback'
+import { getFeedback, getFeedbackStatus, saveFeedback } from '../../api/feedback'
 import { useAuth } from '../../context/AuthContext'
+import { useCurrentSemester } from '../../hooks/useCurrentSemester'
 import type {
   FeedbackProcessRating,
   FeedbackResponse,
   FeedbackSemesterRole,
+  FeedbackStatusResponse,
   FeedbackSurveyContext,
   SaveFeedbackRequest,
 } from '../../types/feedback'
@@ -21,6 +23,8 @@ interface SurveyFormValues {
 interface FeedbackSurveyFormProps {
   context: FeedbackSurveyContext
   professorId: string
+  readOnly: boolean
+  readOnlyMessage: string
   token: string
 }
 
@@ -84,6 +88,7 @@ function ChoiceGroup<T extends string>({
   value,
   onChange,
   error,
+  disabled,
 }: {
   legend: string
   name: string
@@ -91,6 +96,7 @@ function ChoiceGroup<T extends string>({
   value: T | ''
   onChange: (value: T) => void
   error?: string
+  disabled?: boolean
 }) {
   const errorId = `${name}-error`
 
@@ -106,6 +112,7 @@ function ChoiceGroup<T extends string>({
           <label className="feedback-choice" key={option.value}>
             <input
               checked={value === option.value}
+              disabled={disabled}
               name={name}
               onChange={() => onChange(option.value)}
               type="radio"
@@ -127,6 +134,8 @@ function ChoiceGroup<T extends string>({
 function FeedbackSurveyForm({
   context,
   professorId,
+  readOnly,
+  readOnlyMessage,
   token,
 }: FeedbackSurveyFormProps) {
   const [form, setForm] = useState<SurveyFormValues>(emptyForm)
@@ -178,6 +187,7 @@ function FeedbackSurveyForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (readOnly) return
 
     const nextErrors: Partial<Record<keyof SurveyFormValues, string>> = {}
     if (!form.semesterRole) {
@@ -240,6 +250,11 @@ function FeedbackSurveyForm({
 
   return (
     <form className="feedback-card" onSubmit={handleSubmit}>
+      {readOnly && (
+        <div className="feedback-saved-note" role="status">
+          {readOnlyMessage}
+        </div>
+      )}
       {loadState.previouslySubmitted && (
         <div className="feedback-saved-note">
           You previously submitted this survey. Changes will replace your saved response.
@@ -247,6 +262,7 @@ function FeedbackSurveyForm({
       )}
 
       <ChoiceGroup
+        disabled={readOnly}
         error={errors.semesterRole}
         legend="This cycle I was"
         name="semester-role"
@@ -256,6 +272,7 @@ function FeedbackSurveyForm({
       />
 
       <ChoiceGroup
+        disabled={readOnly}
         error={errors.processOk}
         legend="Was the process OK?"
         name="process-ok"
@@ -267,6 +284,7 @@ function FeedbackSurveyForm({
       <label className="feedback-text-field">
         <span>What difficulties did you run into?</span>
         <textarea
+          disabled={readOnly}
           onChange={(event) => updateField('difficulties', event.target.value)}
           rows={5}
           value={form.difficulties}
@@ -276,6 +294,7 @@ function FeedbackSurveyForm({
       <label className="feedback-text-field">
         <span>How could we improve the process?</span>
         <textarea
+          disabled={readOnly}
           onChange={(event) => updateField('improvements', event.target.value)}
           rows={5}
           value={form.improvements}
@@ -286,7 +305,7 @@ function FeedbackSurveyForm({
         <div aria-live="polite" className="feedback-notice">
           {notice}
         </div>
-        <button className="button button--primary" disabled={saving} type="submit">
+        <button className="button button--primary" disabled={saving || readOnly} type="submit">
           {saving
             ? 'Saving…'
             : loadState.previouslySubmitted
@@ -300,13 +319,29 @@ function FeedbackSurveyForm({
 
 export default function FeedbackSurveyPage() {
   const { token, userId } = useAuth()
+  const {
+    semester,
+    isLoading: isSemesterLoading,
+    error: semesterError,
+    retry: retrySemester,
+  } = useCurrentSemester()
 
-  // TODO(API): Replace this temporary semester with the active Faculty feedback
-  // cycle returned by Flask. Keep the deadline empty until Flask supplies it.
-  const [surveyContext] = useState<FeedbackSurveyContext>({
-    semester: 'Fall 2026',
-    feedbackDeadline: null,
-  })
+  // Whether the survey can be edited now: it is read-only until the observation deadline passes and
+  // after the feedback deadline.
+  const [surveyStatus, setSurveyStatus] = useState<FeedbackStatusResponse | null>(null)
+
+  useEffect(() => {
+    if (!token || !semester) return
+    const controller = new AbortController()
+    getFeedbackStatus(semester, token, controller.signal)
+      .then((status) => {
+        if (!controller.signal.aborted) setSurveyStatus(status)
+      })
+      .catch(() => {
+        // If the status can't be loaded the form stays editable; the server still enforces the window.
+      })
+    return () => controller.abort()
+  }, [semester, token])
 
   if (!token || !userId) {
     return (
@@ -318,6 +353,40 @@ export default function FeedbackSurveyPage() {
         </section>
       </section>
     )
+  }
+
+  if (isSemesterLoading) {
+    return (
+      <section className="screen-page participant-page feedback-page">
+        <section aria-live="polite" className="feedback-state">
+          <span aria-hidden="true" className="feedback-loading-indicator" />
+          <div>
+            <h1>Loading feedback survey</h1>
+            <p>Retrieving the current semester.</p>
+          </div>
+        </section>
+      </section>
+    )
+  }
+
+  if (semesterError || !semester) {
+    return (
+      <section className="screen-page participant-page feedback-page">
+        <section className="feedback-state feedback-state--error" role="alert">
+          <p className="feedback-state__eyebrow">Survey unavailable</p>
+          <h1>We could not determine the current semester</h1>
+          <p>{semesterError ?? 'The current semester is unavailable.'}</p>
+          <button className="button button--outline" onClick={retrySemester} type="button">
+            Retry
+          </button>
+        </section>
+      </section>
+    )
+  }
+
+  const surveyContext: FeedbackSurveyContext = {
+    semester,
+    feedbackDeadline: surveyStatus?.feedbackDeadline ?? null,
   }
 
   return (
@@ -335,6 +404,8 @@ export default function FeedbackSurveyPage() {
       <FeedbackSurveyForm
         context={surveyContext}
         professorId={userId}
+        readOnly={surveyStatus !== null && !surveyStatus.open}
+        readOnlyMessage={surveyStatus?.message ?? ''}
         token={token}
       />
     </section>

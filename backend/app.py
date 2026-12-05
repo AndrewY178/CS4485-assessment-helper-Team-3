@@ -8,10 +8,11 @@ from flask import Flask, g, jsonify, request
 from flask_cors import CORS
 from mysql.connector import Error, IntegrityError
 from dotenv import load_dotenv
-from auth import ac_required, auth_bp, faculty_required
+from auth import _current_session, _roles_for, ac_required, auth_bp, faculty_required
 from reminders import reminders_bp
 from signup_dates import signup_dates_bp
 from observer_approval import observer_approval_bp
+from deadlines import deadline_block
 from kpis import kpis_bp
 from dashboard import dashboard_bp
 from professor_rank import professor_rank_bp
@@ -27,8 +28,7 @@ from current_semester import current_semester_bp
 from templates import templates_bp
 from db import query, pool, transaction
 from datetime import datetime, timezone
-from cycle_setup import cycle_setup_bp
-from current_semester import current_semester_bp
+from cycle_setup import calendar_day, cycle_setup_bp
 from evaluations import evaluations_bp
 
 EMAILJS_RATE_LIMIT_SECONDS = 1.1
@@ -117,7 +117,15 @@ SELECT DISTINCT
     p.professor_id AS observer_id,
     p.professor_name,
     p.professor_department,
-    0 AS currentObservationCount
+    (
+        SELECT COUNT(DISTINCT assigned.meeting_id)
+        FROM observation_requests assigned
+        JOIN meetings assigned_meeting ON assigned_meeting.meeting_id = assigned.meeting_id
+        JOIN courses assigned_course ON assigned_course.course_id = assigned_meeting.course_id
+        WHERE assigned.observer_id = p.professor_id
+          AND assigned.status IN ('accepted', 'confirmed')
+          AND assigned_course.semester = s.semester
+    ) AS currentObservationCount
 FROM selected_observee s
 JOIN courses matching
     ON matching.semester = s.semester
@@ -145,6 +153,15 @@ AND o.signup_sem = s.semester
         AND busy.course_start_time < s.course_end_time
         AND busy.course_end_time > s.course_start_time
   )
+  AND (
+      SELECT COUNT(DISTINCT assigned.meeting_id)
+      FROM observation_requests assigned
+      JOIN meetings assigned_meeting ON assigned_meeting.meeting_id = assigned.meeting_id
+      JOIN courses assigned_course ON assigned_course.course_id = assigned_meeting.course_id
+      WHERE assigned.observer_id = p.professor_id
+        AND assigned.status IN ('accepted', 'confirmed')
+        AND assigned_course.semester = s.semester
+  ) < 3
 LIMIT 5
 """
 COURSE_SELECT = f"""
@@ -228,7 +245,6 @@ FACULTY_SCHEDULE_CONDUCTING_SELECT = """
     LEFT JOIN evaluations e ON e.meeting_id = m.meeting_id
     WHERE m.observer_id = %s
       AND c.semester = %s
-      AND m.observer_id IS NOT NULL
       AND m.meeting_date IS NOT NULL
     ORDER BY m.meeting_date, m.meeting_id
 """
@@ -446,6 +462,16 @@ def generate_observer_list(observee_id, signup_semester):
 @app.route("/api/users")
 def get_users():
     rows = query(PROFESSOR_SELECT + " ORDER BY p.professor_name")
+    # This endpoint is public (the faculty Status page uses it without a token), so
+    # emails are only included for a logged-in AC member.
+    session = _current_session()
+    if session and "AC Member" in _roles_for(session["user_id"]):
+        emails = {
+            row["id"]: row["email"]
+            for row in query("SELECT id, email FROM users")
+        }
+        for row in rows:
+            row["email"] = emails.get(row["id"])
     return jsonify(rows)
 
 
@@ -480,6 +506,20 @@ def get_observees():
     return jsonify(rows)
 
 
+def _deadline_payload(row):
+    signup = calendar_day(row["signup_deadline"])
+    observation = calendar_day(row["observation_deadline"])
+    feedback = calendar_day(row["feedback_deadline"])
+    days_remaining = (signup - date.today()).days
+    return {
+        "signup_deadline": signup.isoformat(),
+        "observation_deadline": None if observation is None else observation.isoformat(),
+        "feedback_deadline": None if feedback is None else feedback.isoformat(),
+        "days_remaining": days_remaining,
+        "is_past": days_remaining < 0,
+    }
+
+
 def _require_signup_semester():
     signup_semester = request.args.get("signup_semester", "").strip()
     if not signup_semester:
@@ -487,6 +527,9 @@ def _require_signup_semester():
     return signup_semester, None
 
 
+# Sign-up and observation deadlines for a semester, read from evaluation_cycles (the AC sets them on the
+# Cycle Setup page). They are stored in UTC, so they are converted to Central time here so the dates
+# match what the AC entered.
 @app.route("/api/cycles/deadline")
 def get_cycle_deadline():
     signup_semester, failure = _require_signup_semester()
@@ -495,11 +538,8 @@ def get_cycle_deadline():
 
     rows = query(
         """
-        SELECT
-            signup_deadline,
-            observation_deadline,
-            DATEDIFF(signup_deadline, CURDATE()) AS days_remaining
-        FROM cycles
+        SELECT signup_deadline, observation_deadline, feedback_deadline
+        FROM evaluation_cycles
         WHERE semester = %s
         """,
         (signup_semester,),
@@ -507,65 +547,7 @@ def get_cycle_deadline():
     if not rows:
         return jsonify(error="No deadline is stored for that semester"), 404
 
-    days_remaining = int(rows[0]["days_remaining"])
-    return jsonify(
-        signup_deadline=_iso_date(rows[0]["signup_deadline"]),
-        observation_deadline=_iso_date(rows[0]["observation_deadline"]),
-        days_remaining=days_remaining,
-        is_past=days_remaining < 0,
-    )
-
-
-def _calendar_day(value):
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        return date.fromisoformat(value.strip()[:10])
-    except ValueError:
-        return None
-
-
-@app.route("/api/cycles/deadline", methods=["PUT"])
-@ac_required
-def save_cycle_deadline():
-    body = request.get_json(silent=True) or {}
-    semester = str(body.get("semester") or "").strip()
-    signup_deadline = _calendar_day(body.get("signup_deadline"))
-    observation_deadline = _calendar_day(body.get("observation_deadline"))
-    if not semester or signup_deadline is None or observation_deadline is None:
-        return jsonify(error="semester, signup_deadline, and observation_deadline are required"), 400
-    if observation_deadline < signup_deadline:
-        return jsonify(error="observation_deadline must be on or after signup_deadline"), 400
-
-    query(
-        """
-        INSERT INTO cycles (semester, signup_deadline, observation_deadline)
-        VALUES (%s, %s, %s)
-        ON DUPLICATE KEY UPDATE
-            signup_deadline = VALUES(signup_deadline),
-            observation_deadline = VALUES(observation_deadline)
-        """,
-        (semester, signup_deadline, observation_deadline),
-        fetch=False,
-    )
-    rows = query(
-        """
-        SELECT
-            signup_deadline,
-            observation_deadline,
-            DATEDIFF(signup_deadline, CURDATE()) AS days_remaining
-        FROM cycles
-        WHERE semester = %s
-        """,
-        (semester,),
-    )
-    days_remaining = int(rows[0]["days_remaining"])
-    return jsonify(
-        signup_deadline=_iso_date(rows[0]["signup_deadline"]),
-        observation_deadline=_iso_date(rows[0]["observation_deadline"]),
-        days_remaining=days_remaining,
-        is_past=days_remaining < 0,
-    )
+    return jsonify(_deadline_payload(rows[0]))
 
 
 @app.route("/api/observees/no-observers")
@@ -660,6 +642,17 @@ def get_observe_list():
             ob_r.status,
             ob_r.selected_date,
             (
+                SELECT COUNT(DISTINCT assigned.meeting_id)
+                FROM observation_requests assigned
+                JOIN meetings assigned_meeting
+                    ON assigned_meeting.meeting_id = assigned.meeting_id
+                JOIN courses assigned_course
+                    ON assigned_course.course_id = assigned_meeting.course_id
+                WHERE assigned.observer_id = ob_r.observer_id
+                  AND assigned.status IN ('accepted', 'confirmed')
+                  AND assigned_course.semester = target.semester
+            ) AS currentObservationCount,
+            (
                 SELECT CONCAT(taught.department, ' ', taught.course_number)
                 FROM courses taught
                 WHERE taught.prof_id = ob_r.observer_id
@@ -669,8 +662,7 @@ def get_observe_list():
                       = CONCAT(SUBSTRING(target.course_number, 1, 1), '000')
                 ORDER BY taught.course_number
                 LIMIT 1
-            ) AS teaches,
-            0 AS currentObservationCount
+            ) AS teaches
         FROM observation_requests ob_r
         JOIN professors p ON p.professor_id = ob_r.observer_id
         JOIN meetings meet ON meet.meeting_id = ob_r.meeting_id
@@ -707,6 +699,7 @@ def get_observe_list():
     for row in observers:
         if row["selected_date"] is not None:
             row["selected_date"] = row["selected_date"].isoformat()
+        row["currentObservationCount"] = int(row["currentObservationCount"] or 0)
 
     return jsonify(observers)
 
@@ -778,6 +771,9 @@ def send_observer_requests():
         return jsonify(error="observee_id and observer_ids must be integers"), 400
     if observee_id != g.user_id:
         return jsonify(error="You may only send requests for your own sign-up"), 403
+    blocked = deadline_block("send_requests", signup_semester)
+    if blocked:
+        return blocked
 
     selected = query(
         """
@@ -799,6 +795,24 @@ def send_observer_requests():
         sent_ids = []
         skipped = []
         for observer_id in observer_ids:
+            cur.execute(
+                """
+                SELECT COUNT(DISTINCT assigned.meeting_id) AS observation_count
+                FROM observation_requests assigned
+                JOIN meetings assigned_meeting
+                    ON assigned_meeting.meeting_id = assigned.meeting_id
+                JOIN courses assigned_course
+                    ON assigned_course.course_id = assigned_meeting.course_id
+                WHERE assigned.observer_id = %s
+                  AND assigned.status IN ('accepted', 'confirmed')
+                  AND assigned_course.semester = %s
+                """,
+                (observer_id, signup_semester),
+            )
+            observation_count = cur.fetchone()["observation_count"]
+            if observation_count >= MAX_CONFIRMED_OBSERVATIONS:
+                skipped.append(observer_id)
+                continue
             cur.execute(
                 """
                 UPDATE observation_requests
@@ -862,7 +876,11 @@ def send_observer_requests():
     sent_ids, skipped, recipients, message = transaction(mark_pending)
     if not sent_ids:
         return jsonify(
-            error="None of the selected observers can be requested",
+            error=(
+                "None of the selected observers can be requested. "
+                "A request can be sent only to an approved observer with fewer than "
+                "3 accepted or confirmed observations this semester."
+            ),
             skipped=skipped,
         ), 409
 
@@ -1099,6 +1117,9 @@ def accept_observer_request(meeting_id):
     current = _pending_request_for_observer(g.user_id, meeting_id)
     if current is None:
         return jsonify(error="Observation request was not found"), 404
+    blocked = deadline_block("respond_to_request", current["signup_sem"])
+    if blocked:
+        return blocked
     if current["observee_id"] == g.user_id:
         return jsonify(error="You cannot accept your own observation request"), 409
     if current["status"] != "pending":
@@ -1157,11 +1178,12 @@ def accept_observer_request(meeting_id):
         # only this semester's observations count toward the cap of 3
         cur.execute(
             """
-            SELECT r.status
+            SELECT COUNT(DISTINCT r.meeting_id) AS observation_count
             FROM observation_requests r
             JOIN meetings m ON m.meeting_id = r.meeting_id
             JOIN courses c ON c.course_id = m.course_id
             WHERE r.observer_id = %s
+              AND r.status IN ('accepted', 'confirmed')
               AND c.semester = (
                   SELECT c2.semester
                   FROM meetings m2
@@ -1172,11 +1194,7 @@ def accept_observer_request(meeting_id):
             """,
             (g.user_id, meeting_id),
         )
-        confirmed = sum(
-            1
-            for row in cur.fetchall()
-            if row["status"] in ("accepted", "confirmed")
-        )
+        confirmed = cur.fetchone()["observation_count"]
         if confirmed >= MAX_CONFIRMED_OBSERVATIONS:
             raise ObservationRuleError(
                 "You already have 3 confirmed observations",
@@ -1269,6 +1287,9 @@ def decline_observer_request(meeting_id):
     current = _pending_request_for_observer(g.user_id, meeting_id)
     if current is None:
         return jsonify(error="Observation request was not found"), 404
+    blocked = deadline_block("respond_to_request", current["signup_sem"])
+    if blocked:
+        return blocked
     if current["status"] != "pending":
         return jsonify(error="This request is no longer pending"), 409
     if current["sent_at"] is not None:
@@ -1327,6 +1348,9 @@ def confirm_observer():
         return jsonify(error="signup_semester and observer_id are required"), 400
     if observer_id == g.user_id:
         return jsonify(error="You cannot accept yourself as the observer"), 409
+    blocked = deadline_block("confirm_observer", signup_semester)
+    if blocked:
+        return blocked
 
     selected = query(
         """
