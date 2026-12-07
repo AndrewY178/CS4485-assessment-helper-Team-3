@@ -48,3 +48,8 @@ export function signAsObservee(evaluationId: number, typedName: string, response
 export function cancelObservation(meetingId: number, token: string) {
   return post<{ meetingId: number; status: 'canceled' }>(`/api/meetings/${meetingId}/cancel`, { token })
 }
+
+// AC only: the finished form for a meeting, available once both people have signed
+export function getCompletedEvaluation(meetingId: number, token: string, signal?: AbortSignal) {
+  return get<{ evaluation: EvaluationRecord }>(`/api/ac/meetings/${meetingId}/evaluation`, { token, signal })
+}

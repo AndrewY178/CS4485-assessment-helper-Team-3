@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from flask import Blueprint, g, jsonify, request
 
 from api_helpers import error, transaction
-from auth import faculty_required
+from auth import ac_required, faculty_required
 from deadlines import deadline_block
 
 evaluations_bp = Blueprint("evaluations", __name__)
@@ -418,6 +418,27 @@ def start_evaluation(meeting_id):
         evaluation_id = cursor.lastrowid
         evaluation = _evaluation(cursor, evaluation_id)
         return jsonify(evaluation=_evaluation_response(cursor, evaluation)), 201
+
+
+@evaluations_bp.get("/api/ac/meetings/<int:meeting_id>/evaluation")
+@ac_required
+def get_completed_evaluation(meeting_id):
+    """The AC's read-only view of a finished form. Nothing is returned until both people have signed."""
+    with transaction() as cursor:
+        cursor.execute(
+            """
+            SELECT evaluation_id FROM evaluations
+            WHERE meeting_id = %s
+              AND observer_signed_at IS NOT NULL
+              AND observee_signed_at IS NOT NULL
+            """,
+            (meeting_id,),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return error("No completed evaluation for this observation", 404)
+        data = _evaluation_response(cursor, _evaluation(cursor, row["evaluation_id"]))
+    return jsonify(evaluation=data)
 
 
 @evaluations_bp.get("/api/evaluations/<int:evaluation_id>")

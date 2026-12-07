@@ -2672,3 +2672,25 @@ tbody th {
   color: inherit;
   font: inherit;
 }
+
+.observations-table__row--open {
+  cursor: pointer;
+}
+
+.observations-table__row--open:hover {
+  background: rgba(0, 0, 0, 0.035);
+}
+
+.observations-table__view {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.completed-form__back {
+  margin-bottom: 24px;
+}

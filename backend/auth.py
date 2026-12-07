@@ -337,7 +337,7 @@ def change_password():
 
 
 def send_account_setup_email(email, token):
-    """PLACEHOLDER (Mekha): email a new professor their set-password link.
+    """PLACEHOLDER: email a new professor their set-password link.
 
     Called by create_account with the one-time token. To finish this, call
     _send_password_link(email, token, "set_password", SET_PASSWORD_HOURS) (or a
