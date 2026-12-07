@@ -7,6 +7,8 @@ import { useAuth } from '../../context/AuthContext'
 import type { UserResponse } from '../../types/api'
 
 const pageSize = 8
+// the same ranks the backend accepts (backend/professor_rank.py)
+const rankOptions = ['Assistant', 'Associate', 'Full']
 
 export default function CreateAccountPage() {
   const { token } = useAuth()
@@ -47,11 +49,6 @@ export default function CreateAccountPage() {
     return () => controller.abort()
   }, [token])
 
-  const rankOptions = useMemo(
-    () =>
-      [...new Set(professors.map((p) => p.prof_rank).filter((r): r is string => !!r))].sort(),
-    [professors],
-  )
   const departmentOptions = useMemo(
     () =>
       [...new Set(professors.map((p) => p.department).filter((d): d is string => !!d))].sort(),
@@ -250,7 +247,7 @@ export default function CreateAccountPage() {
                       </label>
                       <select
                         className="rank-select"
-                        disabled={savingRankId === professor.id || rankOptions.length === 0}
+                        disabled={savingRankId === professor.id}
                         id={`rank-${professor.id}`}
                         onChange={(event) => void changeRank(professor, event.target.value)}
                         value={professor.prof_rank ?? ''}
