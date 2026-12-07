@@ -57,6 +57,36 @@ export default function SignUpsPage() {
     }
   }, [token])
 
+  const rankOptions = ['Assistant', 'Associate', 'Full']
+
+  async function changeRank(request: SignUpRequest, profRank: string) {
+    if (!profRank || profRank === request.level) return
+    if (!token) {
+      setRankError('Your session is unavailable. Please sign in again.')
+      return
+    }
+
+    setRankError('')
+    setSavingRankId(request.id)
+    try {
+      const updated = await updateProfessorRank(request.id, profRank, token)
+      setSignUpRequests((current) =>
+        current.map((item) =>
+          item.id === request.id ? { ...item, level: updated.prof_rank } : item,
+        ),
+      )
+      setLastChange(`${request.name} is now ${updated.prof_rank}.`)
+    } catch (saveError) {
+      setRankError(
+        saveError instanceof ApiError
+          ? saveError.message
+          : 'Unable to update this professor rank.',
+      )
+    } finally {
+      setSavingRankId(null)
+    }
+  }
+
   const filteredRequests = useMemo(() => {
     const query = search.trim().toLowerCase()
     return signUpRequests.filter((request) => {
