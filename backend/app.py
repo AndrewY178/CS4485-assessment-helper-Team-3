@@ -238,11 +238,12 @@ FACULTY_SCHEDULE_CONDUCTING_SELECT = """
             WHEN e.evaluation_status = 'submitted' THEN 1
             ELSE 0
         END AS report_exists
-    FROM meetings m
+    FROM observation_requests r
+    JOIN meetings m ON m.meeting_id = r.meeting_id
     JOIN courses c ON c.course_id = m.course_id
     JOIN professors observee ON observee.professor_id = c.prof_id
     LEFT JOIN evaluations e ON e.meeting_id = m.meeting_id
-    WHERE m.observer_id = %s
+    WHERE r.observer_id = %s
       AND c.semester = %s
       AND r.status IN ('accepted', 'confirmed')
       AND COALESCE(m.meeting_date, r.selected_date) IS NOT NULL

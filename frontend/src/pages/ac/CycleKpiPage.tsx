@@ -268,6 +268,9 @@ export default function CycleKpiPage() {
               <section aria-labelledby="survey-feedback-title" className="kpi-side-card survey-feedback">
                 <h2 id="survey-feedback-title">Survey feedback</h2>
                 <p role={surveyError ? 'alert' : undefined}>{surveySummary}</p>
+                {current.survey.owed > 0 && (
+                  <p>{current.survey.owed} observed professors have not submitted yet.</p>
+                )}
               </section>
             </aside>
           </div>

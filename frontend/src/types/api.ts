@@ -125,6 +125,7 @@ export interface CycleKpis {
   survey: {
     completed: number
     reachedSurvey: number
+    owed: number
     rate: number | null
     surveysStored: boolean
   }
@@ -169,6 +170,11 @@ export interface DashboardResponse {
   steps: DashboardStep[]
   hireLevels: DashboardHireLevel[]
   alerts: DashboardAlert[]
+  survey: {
+    completed: number
+    reachedSurvey: number
+    owed: number
+  }
 }
 
 // GET /api/users
