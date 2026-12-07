@@ -8,6 +8,7 @@ from flask import Blueprint, g, jsonify, request
 from api_helpers import error, transaction
 from auth import ac_required, faculty_required
 from deadlines import deadline_block
+from templates import version_for_semester
 
 evaluations_bp = Blueprint("evaluations", __name__)
 
@@ -297,15 +298,7 @@ def list_observee_evaluations():
             canceled = row["request_status"] == "canceled"
             version_id = row["version_id"]
             if not version_id and not canceled:
-                cursor.execute(
-                    """
-                    SELECT version_id FROM evaluation_form_versions
-                    WHERE effective_semester = %s
-                    ORDER BY version_number DESC LIMIT 1
-                    """,
-                    (row["semester"],),
-                )
-                version = cursor.fetchone()
+                version = version_for_semester(cursor, row["semester"])
                 version_id = version["version_id"] if version else None
             questions = []
             if version_id and not canceled:
@@ -400,15 +393,7 @@ def start_evaluation(meeting_id):
         if existing:
             evaluation = _evaluation(cursor, existing["evaluation_id"])
             return jsonify(evaluation=_evaluation_response(cursor, evaluation))
-        cursor.execute(
-            """
-            SELECT version_id FROM evaluation_form_versions
-            WHERE effective_semester = %s
-            ORDER BY version_number DESC LIMIT 1
-            """,
-            (meeting["semester"],),
-        )
-        version = cursor.fetchone()
+        version = version_for_semester(cursor, meeting["semester"])
         if not version:
             return error("No evaluation template is available for this semester", 409)
         cursor.execute(

@@ -8,6 +8,7 @@ from flask import Blueprint, g, jsonify, request
 from api_helpers import error, transaction
 from auth import ac_required
 from current_semester import next_semester, semester_for_date
+from deadlines import deadline_problem
 
 templates_bp = Blueprint("templates", __name__)
 
@@ -27,12 +28,16 @@ def _semester_key(semester):
     return (int(match.group(2)), TERM_ORDER[match.group(1)]) if match else (-1, -1)
 
 
-def _semester_editable(semester, cycle, editable_names):
+def _read_only_reason(semester, cycle, editable_names):
+    """Why this semester's template cannot be changed, or None if it can."""
     if semester not in editable_names or cycle is None:
-        return False
+        return "Only the current and next cycle can be edited."
+    if cycle.get("cycle_status") == "closed":
+        return "The cycle is closed."
     # A saved version does not lock the form. AC members can keep adding and
-    # removing criteria until the cycle is closed. Each save stores a new version.
-    return cycle.get("cycle_status") != "closed"
+    # removing criteria until the sign-up deadline. Each save stores a new version.
+    problem = deadline_problem("edit_template", semester)
+    return problem["message"] if problem else None
 
 
 # Use the application's semester calendar and only treat a configured following
@@ -58,6 +63,31 @@ def _latest_version(cursor, semester=None):
     sql += " ORDER BY version_number DESC LIMIT 1"
     cursor.execute(sql, tuple(params))
     return cursor.fetchone()
+
+
+def version_for_semester(cursor, semester):
+    """The template version a semester uses: its own latest, else the latest from an earlier semester.
+
+    The fallback matters because a template can't be changed after the sign-up deadline, so a
+    semester that never saved its own still needs one for observers to fill out.
+    """
+    own = _latest_version(cursor, semester)
+    if own:
+        return own
+    cursor.execute(
+        """
+        SELECT version_id, version_number, version_status, effective_semester, created_at
+        FROM evaluation_form_versions
+        WHERE effective_semester IS NOT NULL
+        """
+    )
+    earlier = [
+        row for row in cursor.fetchall()
+        if _semester_key(row["effective_semester"]) < _semester_key(semester)
+    ]
+    if not earlier:
+        return None
+    return max(earlier, key=lambda row: (_semester_key(row["effective_semester"]), row["version_number"]))
 
 
 # get a question
@@ -97,7 +127,7 @@ def _version_response(cursor, semester, version, *, is_editable):
             "isEditable": is_editable,
             "isInheritedDraft": False,
         }
-    latest = _latest_version(cursor)
+    latest = version_for_semester(cursor, semester)
     criteria = _criteria(cursor, latest["version_id"]) if latest else []
     return {
         "id": f"draft-{semester}",
@@ -139,22 +169,24 @@ def _page_data(cursor, selected_semester=None):
     for semester in ordered_semesters:
         cycle = next((item for item in cycles if item["semester"] == semester), None)
         latest = versions_by_semester.get(semester)
-        is_editable = _semester_editable(semester, cycle, editable)
+        is_editable = _read_only_reason(semester, cycle, editable) is None
         result.append({
             "semester": semester,
             "version": latest["version_number"] if latest else None,
             "status": latest["version_status"] if latest else "draft",
-            "isEditable": bool(is_editable),
+            "isEditable": is_editable,
         })
     if selected_semester is not None:
         if selected_semester not in semester_names:
             return result, None, None
         cycle = next((item for item in cycles if item["semester"] == selected_semester), None)
         version = versions_by_semester.get(selected_semester)
-        can_edit = _semester_editable(selected_semester, cycle, editable)
-        data = _version_response(cursor, selected_semester, version, is_editable=bool(can_edit))
+        reason = _read_only_reason(selected_semester, cycle, editable)
+        can_edit = reason is None
+        data = _version_response(cursor, selected_semester, version, is_editable=can_edit)
+        data["readOnlyReason"] = reason
         data["signupDeadline"] = cycle["signup_deadline"].isoformat() if cycle else None
-        return result, data, bool(can_edit)
+        return result, data, can_edit
     return result, None, None
 
 # get the status for multiple semesters
@@ -222,11 +254,11 @@ def save_template(semester):
         normalized.append((normalized_name, description.strip(), QUESTION_TYPES[question_type], parsed_weight, required))
 
     with transaction() as cursor:
-        semesters, _, can_edit = _page_data(cursor, semester)
+        semesters, template, can_edit = _page_data(cursor, semester)
         if semester not in {item["semester"] for item in semesters}:
             return error("No evaluation cycle or template exists for this semester", 404)
         if not can_edit:
-            return error("This semester's template is read-only", 409)
+            return error(f"This semester's template is read-only. {template['readOnlyReason']}", 409)
         cursor.execute("SELECT GET_LOCK('evaluation_template_version_number', 10) AS acquired")
         if cursor.fetchone()["acquired"] != 1:
             return error("Template versioning is busy; try saving again", 503)
