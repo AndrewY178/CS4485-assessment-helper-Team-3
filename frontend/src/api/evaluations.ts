@@ -46,5 +46,11 @@ export function signAsObservee(evaluationId: number, typedName: string, response
 }
 
 export function cancelObservation(meetingId: number, token: string) {
-  return post<{ meetingId: number; status: 'canceled' }>(`/api/meetings/${meetingId}/cancel`, { token })
+  return post<{
+    meetingId: number
+    status: 'canceled'
+    notificationSent: boolean
+    emailSent: boolean
+    emailError: string | null
+  }>(`/api/meetings/${meetingId}/cancel`, { token })
 }

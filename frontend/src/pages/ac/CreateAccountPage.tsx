@@ -91,9 +91,11 @@ export default function CreateAccountPage() {
         },
         token,
       )
-      // The setup email is a placeholder on the backend (Mekha). Until it is
-      // implemented, the professor will not receive a link automatically.
-      setNotice(`Account created for ${created.name}. The setup email has not been implemented yet.`)
+      setNotice(
+        created.emailSent
+          ? `Account created for ${created.name}. A setup email was sent.`
+          : `Account created for ${created.name}, but the setup email could not be sent: ${created.emailError ?? 'Email delivery failed'}. Ask them to use Forgot password to request a setup link.`,
+      )
       setName('')
       setEmail('')
       setDepartment('')
