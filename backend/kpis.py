@@ -1,5 +1,7 @@
 """AC dashboard and cycle KPI calculations. Read-only."""
 
+from datetime import date
+
 from flask import Blueprint, jsonify
 
 from auth import ac_required
@@ -260,7 +262,13 @@ def _cycle_metrics(cycle, professors, signup_rows, requests, courses_by_prof, al
             if item["status"] in SENT_STATUSES and item["sent_at"] is not None
         ]
         was_observed = row["assigned_observer"] is not None and row["meeting_date"] is not None
-        if sent and was_observed:
+        meeting_day = row["meeting_date"]
+        date_passed = meeting_day is not None and meeting_day < date.today()
+        observation_canceled = any(
+            item["observer_id"] == row["assigned_observer"] and item["status"] == "canceled"
+            for item in meeting_requests
+        )
+        if sent and was_observed and date_passed and not observation_canceled:
             survey_ids.add(row["observee_id"])
         if row["has_report"]:
             continue

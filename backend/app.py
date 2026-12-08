@@ -228,7 +228,7 @@ TRACKING_SELECT = """
 FACULTY_SCHEDULE_CONDUCTING_SELECT = """
     SELECT
         m.meeting_id,
-        COALESCE(m.meeting_date, r.selected_date) AS meeting_date,
+        m.meeting_date,
         c.department AS course_department,
         c.course_number,
         c.section_number,
@@ -238,17 +238,14 @@ FACULTY_SCHEDULE_CONDUCTING_SELECT = """
             WHEN e.evaluation_status = 'submitted' THEN 1
             ELSE 0
         END AS report_exists
-    FROM observation_requests r
-    JOIN meetings m ON m.meeting_id = r.meeting_id
+    FROM meetings m
     JOIN courses c ON c.course_id = m.course_id
     JOIN professors observee ON observee.professor_id = c.prof_id
     LEFT JOIN evaluations e ON e.meeting_id = m.meeting_id
-    WHERE r.observer_id = %s
+    WHERE m.observer_id = %s
       AND c.semester = %s
-      AND r.status IN ('accepted', 'confirmed')
-      AND COALESCE(m.meeting_date, r.selected_date) IS NOT NULL
-      AND (m.observer_id IS NULL OR m.observer_id = r.observer_id)
-    ORDER BY meeting_date, m.meeting_id
+      AND m.meeting_date IS NOT NULL
+    ORDER BY m.meeting_date, m.meeting_id
 """
 FACULTY_SCHEDULE_OBSERVEE_SELECT = """
     SELECT
