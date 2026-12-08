@@ -337,14 +337,8 @@ def change_password():
 
 
 def send_account_setup_email(email, token):
-    """PLACEHOLDER: email a new professor their set-password link.
-
-    Called by create_account with the one-time token. To finish this, call
-    _send_password_link(email, token, "set_password", SET_PASSWORD_HOURS) (or a
-    dedicated welcome template). Until then the account exists but the professor
-    gets no email; they can use "Forgot password" on the login page instead.
-    """
-    return None
+    """Email a new professor their one-time password setup link."""
+    _send_password_link(email, token, "set_password", SET_PASSWORD_HOURS)
 
 
 @auth_bp.post("/api/users")
@@ -380,5 +374,18 @@ def create_account():
         return error("An account with that email or username already exists", 409)
 
     token = _issue_password_token(user_id, "set_password", SET_PASSWORD_HOURS)
-    send_account_setup_email(email, token)
-    return jsonify(id=str(user_id), email=email, name=name, roles=_roles_for(user_id)), 201
+    try:
+        send_account_setup_email(email, token)
+        email_sent = True
+        email_error = None
+    except EmailServiceError as exc:
+        email_sent = False
+        email_error = str(exc)
+    return jsonify(
+        id=str(user_id),
+        email=email,
+        name=name,
+        roles=_roles_for(user_id),
+        emailSent=email_sent,
+        emailError=email_error,
+    ), 201

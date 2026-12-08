@@ -147,7 +147,7 @@ export default function DashboardPage() {
           const [uncompletedRows, missing, observees] = await Promise.all([
             getUncompletedObservees(cycle.cycle, token, controller.signal),
             getNoObserverObservees(cycle.cycle, token, controller.signal),
-            getObservees(cycle.cycle),
+            getObservees(token, cycle.cycle),
           ])
           if (controller.signal.aborted) return
           setUncompleted(uncompletedRows)
@@ -209,11 +209,15 @@ export default function DashboardPage() {
       showNotice('No sign-up cycle was found.')
       return
     }
+    if (!token) {
+      showNotice('Your session is unavailable. Please sign in again.')
+      return
+    }
 
     setRunningSelection(true)
     setSendError('')
     try {
-      const result = await generateObserverLists(cycle)
+      const result = await generateObserverLists(cycle, token)
       if (token) {
         const [kpis, nextDashboard] = await Promise.all([
           getKpis(token),
@@ -226,7 +230,7 @@ export default function DashboardPage() {
           const [uncompletedRows, missing, observees, storedDeadline] = await Promise.all([
             getUncompletedObservees(cycle.cycle, token),
             getNoObserverObservees(cycle.cycle, token),
-            getObservees(cycle.cycle),
+            getObservees(token, cycle.cycle),
             getCycleDeadline(cycle.cycle).catch((error: unknown) => {
               if (error instanceof ApiError && error.status === 404) return null
               throw error

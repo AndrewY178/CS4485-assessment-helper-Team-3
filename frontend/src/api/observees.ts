@@ -6,14 +6,14 @@ import type {
 import { get } from './client'
 
 
-export function getObservees(signupSemester?: string) {
+export function getObservees(token: string, signupSemester?: string) {
   const params = new URLSearchParams()
   if (signupSemester) {
     params.set('signup_semester', signupSemester)
   }
 
   const query = params.toString()
-  return get<ObserveeResponse[]>(`/api/observees${query ? `?${query}` : ''}`)
+  return get<ObserveeResponse[]>(`/api/observees${query ? `?${query}` : ''}`, { token })
 }
 
 export function getNoObserverObservees(

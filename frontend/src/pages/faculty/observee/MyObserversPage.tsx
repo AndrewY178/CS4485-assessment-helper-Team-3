@@ -70,7 +70,7 @@ export default function MyObserversPage() {
     let cancelled = false
 
     async function loadObservers() {
-      if (!userId) {
+      if (!userId || !token) {
         if (!cancelled) {
           setObservers([])
           setCourseLabel('—')
@@ -84,7 +84,7 @@ export default function MyObserversPage() {
         setIsLoading(true)
         setError(null)
 
-        const observees = await getObservees()
+        const observees = await getObservees(token)
         const me = observees.find((row) => String(row.id) === String(userId))
         const signupSemester = me?.signup_sem ?? ''
 
@@ -97,7 +97,7 @@ export default function MyObserversPage() {
           return
         }
 
-        const available = await getObserverList(String(me.id), signupSemester)
+        const available = await getObserverList(String(me.id), signupSemester, token)
 
         if (!cancelled) {
           setObservers(available)
@@ -125,7 +125,7 @@ export default function MyObserversPage() {
     return () => {
       cancelled = true
     }
-  }, [userId])
+  }, [token, userId])
 
   function toggleObserver(id: string) {
     if (observers.some((observer) => observer.status === 'confirmed')) return
@@ -154,7 +154,7 @@ export default function MyObserversPage() {
     try {
       setIsSending(true)
       const result = await sendObserverRequests(userId, signupSemester, selected, token)
-      const available = await getObserverList(userId, signupSemester)
+      const available = await getObserverList(userId, signupSemester, token)
       setObservers(available)
       setSelected([])
 
@@ -218,7 +218,7 @@ export default function MyObserversPage() {
       setAcceptingId(observerId)
       const result = await confirmObserver(signupSemester, observerId, token)
       const available = userId
-        ? await getObserverList(userId, signupSemester)
+        ? await getObserverList(userId, signupSemester, token)
         : observers
       setObservers(available)
       setSelected([])

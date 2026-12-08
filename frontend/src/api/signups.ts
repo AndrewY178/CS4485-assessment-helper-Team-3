@@ -55,7 +55,7 @@ function toSignUpRequest(
 }
 
 export async function getSignUpRequests(token: string, signal?: AbortSignal) {
-  const observees = await getObservees()
+  const observees = await getObservees(token)
   const semester = observees[0]?.signup_sem
   const uncompleted = semester
     ? await getUncompletedObservees(semester, token, signal)

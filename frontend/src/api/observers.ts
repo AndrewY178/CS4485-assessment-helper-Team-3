@@ -8,13 +8,14 @@ import type {
   SendObserverRequestsResponse,
 } from '../types/api'
 
-export function generateObserverLists(signupSemester: string) {
+export function generateObserverLists(signupSemester: string, token: string) {
   const params = new URLSearchParams({
     signup_semester: signupSemester,
   })
 
   return post<GenerateObserverListsResponse>(
     `/api/observers/generate?${params.toString()}`,
+    { token },
   )
 }
 
@@ -22,6 +23,7 @@ export function generateObserverLists(signupSemester: string) {
 export function regenerateObserverList(
   observeeId: string,
   signupSemester: string,
+  token: string,
 ) {
   const params = new URLSearchParams({
     observee_id: observeeId,
@@ -30,24 +32,27 @@ export function regenerateObserverList(
 
   return post<ObserverCandidateResponse[]>(
     `/api/observers?${params.toString()}`,
+    { token },
   )
 }
 
 export function getObserverList(
   observeeId: string,
   signupSemester: string,
+  token: string,
 ) {
   const params = new URLSearchParams({
     observee_id: observeeId,
     signup_semester: signupSemester,
   })
 
-  return get<ObserverCandidateResponse[]>(`/api/observers?${params.toString()}`)
+  return get<ObserverCandidateResponse[]>(`/api/observers?${params.toString()}`, { token })
 }
 
 export function getAcceptedObservers(
   observeeId: string,
   signupSemester: string,
+  token: string,
 ) {
   const params = new URLSearchParams({
     observee_id: observeeId,
@@ -56,6 +61,7 @@ export function getAcceptedObservers(
 
   return get<AcceptedObserverResponse[]>(
     `/api/observers/accepted?${params.toString()}`,
+    { token },
   )
 }
 
