@@ -78,9 +78,22 @@ function missingObserverAlerts(
   })
 }
 
+function surveyStat(survey: DashboardResponse['survey'] | undefined): Stat {
+  if (!survey) {
+    return { label: 'Survey', value: '—', caption: 'Still owe a survey' }
+  }
+  return {
+    label: 'Survey',
+    value: `${survey.completed} of ${survey.reachedSurvey}`,
+    caption: `${survey.owed} still owe a survey`,
+    warning: survey.owed > 0,
+  }
+}
+
 function dashboardStats(
   cycle: CycleKpis | undefined,
   uncompleted: UncompletedObservee[] | null,
+  survey: DashboardResponse['survey'] | undefined,
 ): Stat[] {
   const open = uncompleted ? openCounts(uncompleted) : null
   if (!cycle) {
@@ -89,6 +102,7 @@ function dashboardStats(
       { label: 'Overdue', value: open ? String(open.overdue) : '—', caption: 'Meeting date has passed with no report' },
       { label: 'Signed up', value: '—', caption: 'Faculty still to sign up' },
       { label: 'Unmatched faculty', value: '—', caption: 'Observer assignment needed' },
+      surveyStat(survey),
     ]
   }
 
@@ -115,6 +129,7 @@ function dashboardStats(
       caption: 'Observer assignment needed',
       warning: cycle.unmatched > 0,
     },
+    surveyStat(survey),
   ]
 }
 
@@ -326,7 +341,7 @@ export default function DashboardPage() {
       </section>
 
       <section aria-label="Observation summary" className="stats-grid">
-        {dashboardStats(kpiCycle, uncompleted).map((stat) => (
+        {dashboardStats(kpiCycle, uncompleted, dashboard?.survey).map((stat) => (
           <StatCard key={stat.label} stat={stat} />
         ))}
       </section>
