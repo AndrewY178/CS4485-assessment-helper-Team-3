@@ -160,7 +160,7 @@ def _signup_record(rows):
     return chosen
 
 
-def _cycle_metrics(cycle, professors, signup_rows, requests, courses_by_prof, all_cycles):
+def _cycle_metrics(cycle, professors, signup_rows, requests, courses_by_prof, all_cycles, feedback_by_semester):
     grouped = {}
     for row in signup_rows:
         if row["signup_sem"] != cycle:
