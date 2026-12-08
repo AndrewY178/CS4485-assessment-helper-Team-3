@@ -6,9 +6,10 @@ from decimal import Decimal, InvalidOperation
 from flask import Blueprint, g, jsonify, request
 
 from api_helpers import error, transaction
-from auth import faculty_required
+from auth import ac_required, faculty_required
 from deadlines import deadline_block
 from notifications import insert_notifications, send_notification_email
+from templates import version_for_semester
 
 evaluations_bp = Blueprint("evaluations", __name__)
 
@@ -298,15 +299,7 @@ def list_observee_evaluations():
             canceled = row["request_status"] == "canceled"
             version_id = row["version_id"]
             if not version_id and not canceled:
-                cursor.execute(
-                    """
-                    SELECT version_id FROM evaluation_form_versions
-                    WHERE effective_semester = %s
-                    ORDER BY version_number DESC LIMIT 1
-                    """,
-                    (row["semester"],),
-                )
-                version = cursor.fetchone()
+                version = version_for_semester(cursor, row["semester"])
                 version_id = version["version_id"] if version else None
             questions = []
             if version_id and not canceled:
@@ -426,15 +419,7 @@ def start_evaluation(meeting_id):
         if existing:
             evaluation = _evaluation(cursor, existing["evaluation_id"])
             return jsonify(evaluation=_evaluation_response(cursor, evaluation))
-        cursor.execute(
-            """
-            SELECT version_id FROM evaluation_form_versions
-            WHERE effective_semester = %s
-            ORDER BY version_number DESC LIMIT 1
-            """,
-            (meeting["semester"],),
-        )
-        version = cursor.fetchone()
+        version = version_for_semester(cursor, meeting["semester"])
         if not version:
             return error("No evaluation template is available for this semester", 409)
         cursor.execute(
@@ -444,6 +429,27 @@ def start_evaluation(meeting_id):
         evaluation_id = cursor.lastrowid
         evaluation = _evaluation(cursor, evaluation_id)
         return jsonify(evaluation=_evaluation_response(cursor, evaluation)), 201
+
+
+@evaluations_bp.get("/api/ac/meetings/<int:meeting_id>/evaluation")
+@ac_required
+def get_completed_evaluation(meeting_id):
+    """The AC's read-only view of a finished form. Nothing is returned until both people have signed."""
+    with transaction() as cursor:
+        cursor.execute(
+            """
+            SELECT evaluation_id FROM evaluations
+            WHERE meeting_id = %s
+              AND observer_signed_at IS NOT NULL
+              AND observee_signed_at IS NOT NULL
+            """,
+            (meeting_id,),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return error("No completed evaluation for this observation", 404)
+        data = _evaluation_response(cursor, _evaluation(cursor, row["evaluation_id"]))
+    return jsonify(evaluation=data)
 
 
 @evaluations_bp.get("/api/evaluations/<int:evaluation_id>")

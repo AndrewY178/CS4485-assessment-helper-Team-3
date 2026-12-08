@@ -19,6 +19,7 @@ export interface ObservationTemplate {
   effectiveSemester: string | null
   isEditable?: boolean
   isInheritedDraft?: boolean
+  readOnlyReason?: string | null // why isEditable is false
   signupDeadline?: string | null
 }
 

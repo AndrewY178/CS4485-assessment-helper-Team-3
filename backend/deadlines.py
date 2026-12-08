@@ -30,6 +30,8 @@ DEADLINE_LABELS = {
 #   "after":  allowed only once that deadline has passed
 RULES = {
     "save_signup_dates": [("signup_deadline", "before")],
+    # the AC can change a semester's observation form template only until its sign-up deadline
+    "edit_template": [("signup_deadline", "before")],
     # approving and reopening the AC's observer list wait until sign-up has closed
     "approve_observer_list": [("signup_deadline", "after")],
     # observees can send requests only after sign-up closes and until the observation deadline

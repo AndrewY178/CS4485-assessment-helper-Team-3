@@ -187,6 +187,8 @@ TRACKING_SELECT = """
             WHEN e.evaluation_status = 'submitted' THEN 1
             ELSE 0
         END AS report_exists,
+        e.observer_signed_at IS NOT NULL
+            AND e.observee_signed_at IS NOT NULL AS form_available,
         COALESCE(requests.total_count, 0) AS request_total,
         COALESCE(requests.approved_count, 0) AS approved_count,
         COALESCE(requests.pending_count, 0) AS pending_count,
@@ -333,6 +335,7 @@ def tracking_record(row):
             "expired": int(row["expired_count"] or 0),
         },
         "reportExists": bool(row["report_exists"]),
+        "formAvailable": bool(row.get("form_available")),
         "status": tracking_status(row),
     }
 

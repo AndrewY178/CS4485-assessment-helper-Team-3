@@ -29,6 +29,7 @@ export interface TrackingObservation {
   observerName: string | null
   requestCounts: TrackingRequestCounts
   reportExists: boolean
+  formAvailable: boolean // both people have signed the observation form
   status: TrackingStatus
 }
 
