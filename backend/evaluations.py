@@ -8,6 +8,7 @@ from flask import Blueprint, g, jsonify, request
 from api_helpers import error, transaction
 from auth import faculty_required
 from deadlines import deadline_block
+from notifications import insert_notifications, send_notification_email
 
 evaluations_bp = Blueprint("evaluations", __name__)
 
@@ -351,11 +352,17 @@ def cancel_observation(meeting_id):
             return error("Observation was not found", 404)
         cursor.execute(
             """
-            SELECT c.prof_id AS observee_id, r.status
+            SELECT c.prof_id AS observee_id, r.status, m.observer_id,
+                   m.meeting_date, c.semester, c.department, c.course_number,
+                   c.section_number, observee.professor_name AS observee_name,
+                   observer.professor_name AS observer_name, u.email AS observer_email
             FROM meetings m
             JOIN courses c ON c.course_id = m.course_id
             JOIN observation_requests r ON r.meeting_id = m.meeting_id
                 AND r.observer_id = m.observer_id
+            JOIN professors observee ON observee.professor_id = c.prof_id
+            JOIN professors observer ON observer.professor_id = m.observer_id
+            JOIN users u ON u.id = m.observer_id
             WHERE m.meeting_id = %s
             """,
             (meeting_id,),
@@ -378,7 +385,26 @@ def cancel_observation(meeting_id):
         )
         if cursor.rowcount != 1:
             return error("This observation is no longer active", 409)
-    return jsonify(meetingId=meeting_id, status="canceled")
+        course = f'{row["department"]} {row["course_number"]}.{row["section_number"]}'
+        message = (
+            f'{row["observee_name"]} canceled the observation for {course} '
+            f'({row["semester"]}) scheduled for {_serialize_dt(row["meeting_date"])}.'
+        )
+        insert_notifications(
+            cursor, [row["observer_id"]],
+            f'Observation canceled — {row["semester"]}', message, g.user_id,
+        )
+
+    email_result = send_notification_email(
+        row["observer_email"], message, name=row["observer_name"] or ""
+    )
+    return jsonify(
+        meetingId=meeting_id,
+        status="canceled",
+        notificationSent=True,
+        emailSent=email_result["email_sent"],
+        emailError=email_result["email_error"],
+    )
 
 
 @evaluations_bp.post("/api/meetings/<int:meeting_id>/evaluation")

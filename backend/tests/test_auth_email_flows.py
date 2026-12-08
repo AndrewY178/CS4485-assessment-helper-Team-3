@@ -13,6 +13,41 @@ class AuthEmailFlowTests(unittest.TestCase):
         app.register_blueprint(auth.auth_bp)
         self.client = app.test_client()
 
+    @patch("auth._send_password_link")
+    def test_account_setup_email_sends_set_password_link(self, mock_send_link):
+        auth.send_account_setup_email("new@example.com", "setup-token")
+
+        mock_send_link.assert_called_once_with(
+            "new@example.com",
+            "setup-token",
+            "set_password",
+            auth.SET_PASSWORD_HOURS,
+        )
+
+    def test_create_account_reports_setup_email_failure_without_failing_creation(self):
+        transaction = MagicMock()
+        cursor = MagicMock()
+        cursor.lastrowid = 12
+        transaction.__enter__.return_value = cursor
+
+        with patch.object(auth, "transaction", return_value=transaction), \
+             patch.object(auth, "_current_session", return_value={"session_id": 1, "user_id": 2}), \
+             patch.object(auth, "_roles_for", return_value=["AC Member"]), \
+             patch.object(auth, "_issue_password_token", return_value="setup-token"), \
+             patch.object(
+                 auth,
+                 "send_account_setup_email",
+                 side_effect=auth.EmailServiceError("EmailJS unavailable"),
+             ):
+            response = self.client.post(
+                "/api/users",
+                json={"name": "New Professor", "email": "new@example.com"},
+            )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertFalse(response.get_json()["emailSent"])
+        self.assertEqual(response.get_json()["emailError"], "EmailJS unavailable")
+
     @patch("auth.query")
     def test_login_rejects_unverified_email(self, mock_query):
         mock_query.return_value = [
