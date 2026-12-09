@@ -85,7 +85,8 @@ export default function ObserverSelectionPage() {
         setIsLoading(true)
         setError(null)
 
-        const observees = await getObservees()
+        if (!token) throw new Error('Your session is unavailable. Please sign in again.')
+        const observees = await getObservees(token)
 
         if (!cancelled) {
           const nextRows = observees.map(toObserverSelectionRow)
@@ -110,7 +111,7 @@ export default function ObserverSelectionPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [token])
 
   if (isLoading) {
     return <p>Loading observees...</p>
@@ -132,6 +133,10 @@ export default function ObserverSelectionPage() {
   }
 
   async function reviewObservee(observationId: string) {
+    if (!token) {
+      showNotice('Your session is unavailable. Please sign in again.')
+      return
+    }
     setSelectedId(observationId)
 
     const row = rows.find((item) => item.observationId === observationId)
@@ -141,6 +146,7 @@ export default function ObserverSelectionPage() {
       const recommendations = await getObserverList(
         row.observee.id,
         row.semesterId,
+        token,
       )
 
       setRows((current) => current.map((currentRow) => (
@@ -172,6 +178,10 @@ export default function ObserverSelectionPage() {
       showNotice('No sign-up semester is available.')
       return
     }
+    if (!token) {
+      showNotice('Your session is unavailable. Please sign in again.')
+      return
+    }
 
     const notGenerated = rows.filter((row) => row.status === 'not_generated')
     if (notGenerated.length === 0) {
@@ -180,9 +190,9 @@ export default function ObserverSelectionPage() {
     }
 
     try {
-      const result = await generateObserverLists(signupSemester)
+      const result = await generateObserverLists(signupSemester, token)
 
-      const refreshedObservees = await getObservees(signupSemester)
+      const refreshedObservees = await getObservees(token, signupSemester)
 
       const failures = new Map(
         result.failures.map((item) => [
@@ -224,6 +234,10 @@ export default function ObserverSelectionPage() {
 
   async function refreshRecommendations() {
     if (selectedRow.status === 'invitations_sent' || selectedRow.status === 'approved') return
+    if (!token) {
+      showNotice('Your session is unavailable. Please sign in again.')
+      return
+    }
 
     // TODO(API): POST /api/observer-selection/run with observationId to refresh
     // one record. The backend must re-check availability and capacity.
@@ -231,6 +245,7 @@ export default function ObserverSelectionPage() {
       const recommendations = await regenerateObserverList(
         selectedRow.observee.id,
         selectedRow.semesterId,
+        token,
       )
       console.log(recommendations)
 
@@ -372,6 +387,7 @@ export default function ObserverSelectionPage() {
       recommendations = await regenerateObserverList(
         selectedRow.observee.id,
         selectedRow.semesterId,
+        token,
       )
     } catch {
       rematched = false

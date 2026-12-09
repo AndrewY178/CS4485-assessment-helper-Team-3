@@ -5,17 +5,17 @@ from flask import Blueprint, jsonify
 from auth import ac_required
 from cycle_setup import calendar_day
 from db import query
-from kpis import _cycle_key, _load, _signup_record
+from kpis import _cycle_key, _cycle_metrics, _load, _load_feedback, _signup_record
 
 dashboard_bp = Blueprint("dashboard", __name__)
 
 
-def _steps(signed_up, unmatched, missing_observations, survey_count):
+def _steps(signed_up, unmatched, missing_observations, survey):
     completed = [
         signed_up > 0,
         signed_up > 0 and unmatched == 0,
         signed_up > 0 and missing_observations == 0,
-        False,
+        survey["reachedSurvey"] > 0 and survey["owed"] == 0,
     ]
     current_index = next((index for index, done in enumerate(completed) if not done), None)
     statuses = []
@@ -64,9 +64,12 @@ def _steps(signed_up, unmatched, missing_observations, survey_count):
             "title": "Survey",
             "date": None,
             "subtitle": (
-                "No survey responses are stored for this semester"
-                if survey_count == 0
-                else f"{survey_count} survey response{'s' if survey_count != 1 else ''} stored"
+                "No observed professors have reached the survey yet"
+                if survey["reachedSurvey"] == 0
+                else (
+                    f"{survey['completed']} of {survey['reachedSurvey']} observed professors "
+                    f"submitted, {survey['owed']} still owe a survey"
+                )
             ),
             "status": statuses[3],
         },
@@ -85,7 +88,7 @@ def _current_signups(signup_rows, cycle):
 @dashboard_bp.get("/api/dashboard")
 @ac_required
 def get_dashboard():
-    professors, signup_rows, requests, _courses = _load()
+    professors, signup_rows, requests, courses_by_prof = _load()
     names = {
         row["professor_id"]: row["professor_name"]
         for row in query_names()
@@ -148,14 +151,25 @@ def get_dashboard():
             "courseEndTime": _time_text(row["course_end_time"]),
         })
 
-    survey_count = 0
+    empty_survey = {"completed": 0, "reachedSurvey": 0, "owed": 0}
     if cycle:
-        survey_rows = query(
-            "SELECT COUNT(*) AS total FROM feedback WHERE semester = %s",
-            (cycle,),
+        metrics = _cycle_metrics(
+            cycle,
+            professors,
+            signup_rows,
+            requests,
+            courses_by_prof,
+            cycles,
+            _load_feedback(),
         )
-        survey_count = int(survey_rows[0]["total"] or 0)
-    steps = _steps(len(signups), len(unmatched_rows), missing_observations, survey_count)
+        survey = {
+            "completed": metrics["survey"]["completed"],
+            "reachedSurvey": metrics["survey"]["reachedSurvey"],
+            "owed": metrics["survey"]["owed"],
+        }
+    else:
+        survey = empty_survey
+    steps = _steps(len(signups), len(unmatched_rows), missing_observations, survey)
     _apply_cycle_dates(steps, cycle)
 
     return jsonify(
@@ -163,6 +177,7 @@ def get_dashboard():
         steps=steps,
         hireLevels=sorted(ranks.values(), key=lambda item: item["hireLevel"]),
         alerts=alerts,
+        survey=survey,
     )
 
 

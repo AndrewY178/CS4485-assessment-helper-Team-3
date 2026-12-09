@@ -80,11 +80,13 @@ export default function MyObservationPage() {
     setBusy(true)
     setError('')
     try {
-      await cancelObservation(selected.meetingId, token)
+      const result = await cancelObservation(selected.meetingId, token)
       const canceled = { ...selected, status: 'canceled' as const, questions: [], answers: {} }
       setEvaluations((current) => current.map((item) => item.id === selected.id ? canceled : item))
       setSelected(canceled)
-      setNotice('This observation was canceled.')
+      setNotice(result.emailError
+        ? 'This observation was canceled and the observer was notified in Messages, but the email could not be sent.'
+        : 'This observation was canceled and the observer was notified.')
     } catch (cancelError) {
       setError(cancelError instanceof Error ? cancelError.message : 'Could not cancel this observation.')
     } finally {

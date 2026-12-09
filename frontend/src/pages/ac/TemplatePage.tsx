@@ -196,8 +196,11 @@ export default function TemplatePage() {
       {error && <div className="template-error" role="alert">{error}</div>}
       {(loadingList || loadingTemplate) && <p role="status">Loading evaluation template…</p>}
       {!loadingList && semesters.length === 0 && !error && <p>No evaluation cycles or template versions are available.</p>}
+      {selectedTemplate?.isInheritedDraft && !selectedTemplate.isEditable && (
+        <p className="template-session-note">No template was saved for {selectedSemester}, so its observation forms use the latest earlier template, shown here.</p>
+      )}
       {selectedTemplate && !selectedTemplate.isEditable && (
-        <p className="template-session-note">This semester’s template is read-only because the cycle is closed.</p>
+        <p className="template-session-note">This semester’s template is read-only. {selectedTemplate.readOnlyReason}</p>
       )}
       {selectedTemplate?.isInheritedDraft && selectedTemplate.isEditable && (
         <p className="template-session-note">This is a draft copied from the latest saved template. Saving creates a new version for {selectedSemester}.</p>

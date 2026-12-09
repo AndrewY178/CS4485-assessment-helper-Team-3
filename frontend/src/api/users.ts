@@ -13,9 +13,15 @@ export interface CreateAccountRequest {
   prof_rank?: string
 }
 
+export interface CreateAccountResponse {
+  id: string
+  email: string
+  name: string
+  roles: string[]
+  emailSent: boolean
+  emailError: string | null
+}
+
 export function createAccount(body: CreateAccountRequest, token: string) {
-  return post<{ id: string; email: string; name: string; roles: string[] }>(
-    '/api/users',
-    { token, body },
-  )
+  return post<CreateAccountResponse>('/api/users', { token, body })
 }

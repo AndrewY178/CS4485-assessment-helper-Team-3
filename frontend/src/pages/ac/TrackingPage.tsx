@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { ApiError } from '../../api/auth'
 import { getObservationTracking } from '../../api/tracking'
+import CompletedFormView from '../../components/evaluation/CompletedFormView'
 import { useAuth } from '../../context/AuthContext'
 import { useCurrentSemester } from '../../hooks/useCurrentSemester'
 import type {
@@ -79,6 +80,7 @@ export default function TrackingPage() {
   const [search, setSearch] = useState('')
   const [selectedStatus, setSelectedStatus] = useState<TrackingStatus | 'all'>('all')
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const [openMeetingId, setOpenMeetingId] = useState<number | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -142,6 +144,10 @@ export default function TrackingPage() {
   )
   const pageError = semesterError ?? error
   const pageLoading = isSemesterLoading || (!pageError && isLoading)
+
+  if (openMeetingId !== null) {
+    return <CompletedFormView meetingId={openMeetingId} onBack={() => setOpenMeetingId(null)} />
+  }
 
   return (
     <section className="screen-page tracking-page">
@@ -232,11 +238,16 @@ export default function TrackingPage() {
                     <th scope="col">Observer</th>
                     <th scope="col">Date</th>
                     <th scope="col">Stage</th>
+                    <th scope="col">Form</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredObservations.map((observation) => (
-                    <tr key={`${observation.observeeId}-${observation.meetingId ?? 'unassigned'}`}>
+                    <tr
+                      className={observation.formAvailable ? 'observations-table__row--open' : undefined}
+                      key={`${observation.observeeId}-${observation.meetingId ?? 'unassigned'}`}
+                      onClick={observation.formAvailable ? () => setOpenMeetingId(observation.meetingId) : undefined}
+                    >
                       <td>{observation.observeeName}</td>
                       <td>{observation.courseCode ?? 'Not selected'}</td>
                       <td>{observation.observerName ?? '—'}</td>
@@ -244,11 +255,19 @@ export default function TrackingPage() {
                       <td className={stageClass(observation.status)}>
                         {statusLabels[observation.status]}
                       </td>
+                      <td>
+                        {observation.formAvailable ? (
+                          // the row handles the click; the button makes it reachable by keyboard
+                          <button className="observations-table__view" type="button">
+                            View form
+                          </button>
+                        ) : '—'}
+                      </td>
                     </tr>
                   ))}
                   {filteredObservations.length === 0 && (
                     <tr>
-                      <td className="screen-table__empty" colSpan={5}>
+                      <td className="screen-table__empty" colSpan={6}>
                         {observations.length === 0
                           ? `No observation records were found for ${tracking.signupSemester}.`
                           : 'No observations match your search and stage filters.'}

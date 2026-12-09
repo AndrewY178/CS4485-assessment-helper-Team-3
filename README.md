@@ -107,7 +107,7 @@ Faculty members can participate as both Observers and Observees. AC Members also
 
 The backend's reusable `emailservice.py` sends emails through EmailJS. AC-created accounts cannot log in until the invited user opens the one-time setup link, verifies their email, and sets a password. Forgot-password requests email a separate one-time reset link. The AC-only dashboard **Send reminders** action uses backend data: a missing report for the latest sign-up cycle is `Due`; a missing report for the previous sign-up cycle is `Overdue`. It sends each recipient an email and stores a matching in-app notification, at most one of each per faculty member, preferring the overdue cycle when multiple cycles are incomplete.
 
-1. In EmailJS, create a service and a template. Set the template's **To Email** field to `{{to_email}}`. In the email body, use `Hello {{to_name}},` and `{{message}}`.
+1. In EmailJS, create a service and a template. Set the template's **To Email** field to `{{to_email}}`. To use the shared email design, open the template's HTML/source editor and paste the contents of [`backend/email_templates/assessment-helper.html`](backend/email_templates/assessment-helper.html), then save the template. The template renders the existing message once and preserves its paragraphs; it does not add another greeting. Keep `{{message}}` double-braced so EmailJS escapes message content. Use a suitable subject for each template (for example, `Assessment Helper notification`, `Assessment Helper evaluation reminder`, or `Assessment Helper account access`).
 2. The backend reads these settings from the repository-root `.env` file. The Compose configuration passes them into the backend container:
 
    ```dotenv
@@ -122,7 +122,7 @@ The backend's reusable `emailservice.py` sends emails through EmailJS. AC-create
    FRONTEND_URL=http://localhost:5173
    ```
 
-   The password template ID is optional; when absent, password emails use `VITE_EMAILJS_TEMPLATE_ID`. The reminder template ID is optional; when absent, reminders also use `VITE_EMAILJS_TEMPLATE_ID`. Configure the reminder template's **To Email** as `{{to_email}}`, its subject as `Assessment Helper evaluation reminder`, and its entire body as just `{{message}}`. The backend message already includes the greeting, faculty name, status, cycle, and login instructions; extra template text or another `{{message}}` creates duplicate content. Do not use `{{to_email}}` as the greeting.
+   The password template ID is optional; when absent, password emails use `VITE_EMAILJS_TEMPLATE_ID`. The reminder template ID is optional; when absent, reminders also use `VITE_EMAILJS_TEMPLATE_ID`. If using separate templates, apply the HTML design to each of them and set each **To Email** field to `{{to_email}}`. Editing the local HTML file alone does not update the templates stored in EmailJS; paste and save it in EmailJS before testing. The backend supplies each message, so do not add another `{{message}}` or duplicate greeting. Password setup and reset links remain in the message body.
 
    `REMINDER_TEST_MODE=true` (the Compose default) sends one personalized test message per eligible faculty member to `VITE_EMAILJS_TEST_RECIPIENT`; each message identifies its intended recipient. Only set `REMINDER_TEST_MODE=false` when ready to email faculty directly. `FRONTEND_URL` must be the frontend's origin (use your deployed site URL outside local development); it is sent with backend EmailJS requests. Restart the backend container after editing `.env`:
 
@@ -147,6 +147,7 @@ Observer workflow events create an inbox notification and attempt an email to th
 - Selected observers are notified when requests are sent; sending requests requires the observee's authenticated session.
 - The observee is notified when an observer accepts a date.
 - When the observee confirms an observer, that observer is notified and every other person who was actually sent a request receives a not-selected notice.
+- When the observee cancels a confirmed observation, the observer receives an inbox notification and an email attempt; email failure is reported to the observee without undoing the cancellation.
 - After all invited observers decline or their requests expire, the observee can ask the AC for additional observers from the **My Observers** page. The AC is notified in Messages and by email.
 
 The `deadline-worker` Compose service checks configured cycle dates once per minute by default. It sends AC Members reminders 7 days before, 1 day before, and on signup, observation, and feedback deadlines. When the observation phase closes, observees and confirmed observers who have not submitted feedback receive an inbox survey invitation and the same reminder cadence before the feedback deadline. A unique delivery record prevents duplicate inbox notices after worker restarts; failed emails are retried.

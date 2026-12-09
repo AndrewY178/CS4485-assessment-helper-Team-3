@@ -136,3 +136,68 @@ WHERE c.prof_id = @dev_id AND c.semester IN ('Fall 2025', 'Spring 2026')
   AND c.course_number = '4390' AND c.section_number IN ('001', '002')
   AND q.question_key IN ('content_clarity', 'student_engagement', 'strengths')
   AND NOT EXISTS (SELECT 1 FROM evaluation_answers a WHERE a.evaluation_id = e.evaluation_id AND a.question_id = q.question_id);
+
+-- DEV ONLY: two fully signed Fall 2026 evaluations, so the AC has forms to open on
+-- Observation Tracking. prof_01 observed prof_02, and prof_08 observed prof_11.
+DROP TEMPORARY TABLE IF EXISTS completed_examples;
+CREATE TEMPORARY TABLE completed_examples AS
+SELECT m.meeting_id, observee.id AS observee_id, observer.id AS observer_id,
+       observee_p.professor_name AS observee_name, observer_p.professor_name AS observer_name,
+       example.meeting_date, example.clarity, example.engagement, example.strengths, example.response
+FROM (
+    SELECT 'prof_02' AS observee, 'prof_01' AS observer, DATE('2026-11-17') AS meeting_date,
+           4 AS clarity, 5 AS engagement,
+           'Worked examples were well paced and students asked good questions.' AS strengths,
+           'Thanks, I will keep using the worked examples.' AS response
+    UNION ALL
+    SELECT 'prof_11', 'prof_08', DATE('2026-11-16'), 5, 3,
+           'Explanations were clear and the lecture was well organized.',
+           'I plan to add a short group activity to improve engagement.'
+) AS example
+JOIN users observee ON observee.username = example.observee
+JOIN users observer ON observer.username = example.observer
+JOIN professors observee_p ON observee_p.professor_id = observee.id
+JOIN professors observer_p ON observer_p.professor_id = observer.id
+JOIN observees signup ON signup.observee_id = observee.id AND signup.signup_sem = 'Fall 2026'
+JOIN meetings m ON m.course_id = signup.signup_course
+-- leave a meeting alone if someone else has already been confirmed for it
+WHERE m.observer_id IS NULL OR m.observer_id = observer.id;
+
+UPDATE meetings m
+JOIN completed_examples x ON x.meeting_id = m.meeting_id
+SET m.observer_id = x.observer_id, m.meeting_date = x.meeting_date;
+
+INSERT INTO observation_requests (meeting_id, observer_id, status, selected_date, sent_at, responded_at)
+SELECT x.meeting_id, x.observer_id, 'confirmed', x.meeting_date, x.meeting_date, x.meeting_date
+FROM completed_examples x
+WHERE NOT EXISTS (
+    SELECT 1 FROM observation_requests r
+    WHERE r.meeting_id = x.meeting_id AND r.observer_id = x.observer_id
+);
+
+INSERT INTO evaluations (meeting_id, version_id, evaluation_status, submitted_at,
+                         observer_signed_by, observer_signature_name, observer_signed_at,
+                         observee_signed_by, observee_signature_name, observee_signed_at,
+                         observee_response)
+SELECT x.meeting_id, @historical_version, 'submitted', x.meeting_date,
+       x.observer_id, x.observer_name, x.meeting_date,
+       x.observee_id, x.observee_name, x.meeting_date,
+       x.response
+FROM completed_examples x
+WHERE NOT EXISTS (SELECT 1 FROM evaluations e WHERE e.meeting_id = x.meeting_id);
+
+INSERT INTO evaluation_answers (evaluation_id, version_id, question_id, answer_number, answer_text)
+SELECT e.evaluation_id, e.version_id, q.question_id,
+       CASE q.question_key WHEN 'content_clarity' THEN x.clarity
+                           WHEN 'student_engagement' THEN x.engagement END,
+       CASE q.question_key WHEN 'strengths' THEN x.strengths END
+FROM completed_examples x
+JOIN evaluations e ON e.meeting_id = x.meeting_id
+JOIN form_questions q ON q.version_id = e.version_id
+WHERE q.question_key IN ('content_clarity', 'student_engagement', 'strengths')
+  AND NOT EXISTS (
+      SELECT 1 FROM evaluation_answers a
+      WHERE a.evaluation_id = e.evaluation_id AND a.question_id = q.question_id
+  );
+
+DROP TEMPORARY TABLE completed_examples;

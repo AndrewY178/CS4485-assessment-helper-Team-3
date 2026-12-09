@@ -187,6 +187,8 @@ TRACKING_SELECT = """
             WHEN e.evaluation_status = 'submitted' THEN 1
             ELSE 0
         END AS report_exists,
+        e.observer_signed_at IS NOT NULL
+            AND e.observee_signed_at IS NOT NULL AS form_available,
         COALESCE(requests.total_count, 0) AS request_total,
         COALESCE(requests.approved_count, 0) AS approved_count,
         COALESCE(requests.pending_count, 0) AS pending_count,
@@ -333,6 +335,7 @@ def tracking_record(row):
             "expired": int(row["expired_count"] or 0),
         },
         "reportExists": bool(row["report_exists"]),
+        "formAvailable": bool(row.get("form_available")),
         "status": tracking_status(row),
     }
 
@@ -478,6 +481,7 @@ def get_users():
 # need to get everything from user, plus signup sem, course id,
 # course dep, course number, course section, course day, course starttime
 @app.route("/api/observees")
+@faculty_required
 def get_observees():
     signup_semester = request.args.get("signup_semester", "").strip()
 
@@ -607,6 +611,7 @@ def get_uncompleted_observees():
 
 # TODO: need this to return the list of observers from the observation request table that are for the inputted observee_id and signup_semester
 @app.route("/api/observers")
+@faculty_required
 def get_observe_list():
     raw_observee_id = request.args.get("observee_id", "").strip()
     signup_semester = request.args.get("signup_semester", "").strip()
@@ -705,6 +710,7 @@ def get_observe_list():
 
 
 @app.route("/api/observers/accepted")
+@faculty_required
 def get_accepted_observers():
     raw_observee_id = request.args.get("observee_id", "").strip()
     signup_semester = request.args.get("signup_semester", "").strip()
@@ -1683,6 +1689,7 @@ def escalate_observer_search():
 
 
 @app.route("/api/observers", methods=["POST"])
+@ac_required
 def generate_single_observer_list():
     raw_observee_id = request.args.get("observee_id", "").strip()
     signup_semester = request.args.get("signup_semester", "").strip()
@@ -1706,6 +1713,7 @@ def generate_single_observer_list():
 
 
 @app.route("/api/observers/generate", methods=["POST"])
+@ac_required
 def generate_observer_lists():
     signup_semester = request.args.get("signup_semester", "").strip()
     if not signup_semester:
@@ -1747,6 +1755,7 @@ def generate_observer_lists():
     })
 
 @app.route("/api/meeting", methods=["POST"])
+@ac_required
 def create_meeting():
     raw_observee_id = request.args.get("observee_id", "").strip()
     signup_semester = request.args.get("signup_semester", "").strip()

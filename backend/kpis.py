@@ -1,5 +1,7 @@
 """AC dashboard and cycle KPI calculations. Read-only."""
 
+from datetime import date
+
 from flask import Blueprint, jsonify
 
 from auth import ac_required
@@ -80,6 +82,14 @@ def _surveys_stored():
     return bool(names & {"surveys", "survey_responses", "feedback"})
 
 
+def _load_feedback():
+    """semester -> professor ids that submitted feedback."""
+    by_semester = {}
+    for row in query("SELECT semester, professor_id FROM feedback"):
+        by_semester.setdefault(row["semester"], set()).add(row["professor_id"])
+    return by_semester
+
+
 def _load():
     professors = query(
         """
@@ -152,7 +162,7 @@ def _signup_record(rows):
     return chosen
 
 
-def _cycle_metrics(cycle, professors, signup_rows, requests, courses_by_prof, all_cycles):
+def _cycle_metrics(cycle, professors, signup_rows, requests, courses_by_prof, all_cycles, feedback_by_semester):
     grouped = {}
     for row in signup_rows:
         if row["signup_sem"] != cycle:
@@ -243,7 +253,7 @@ def _cycle_metrics(cycle, professors, signup_rows, requests, courses_by_prof, al
 
     outstanding = 0
     did_not_go_through = 0
-    observed_after_request = 0
+    survey_ids = set()
     for row in signups:
         meeting_requests = requests_by_meeting.get(row["meeting_id"], [])
         sent = [
@@ -252,8 +262,14 @@ def _cycle_metrics(cycle, professors, signup_rows, requests, courses_by_prof, al
             if item["status"] in SENT_STATUSES and item["sent_at"] is not None
         ]
         was_observed = row["assigned_observer"] is not None and row["meeting_date"] is not None
-        if sent and was_observed:
-            observed_after_request += 1
+        meeting_day = row["meeting_date"]
+        date_passed = meeting_day is not None and meeting_day < date.today()
+        observation_canceled = any(
+            item["observer_id"] == row["assigned_observer"] and item["status"] == "canceled"
+            for item in meeting_requests
+        )
+        if sent and was_observed and date_passed and not observation_canceled:
+            survey_ids.add(row["observee_id"])
         if row["has_report"]:
             continue
         if was_observed:
@@ -262,6 +278,7 @@ def _cycle_metrics(cycle, professors, signup_rows, requests, courses_by_prof, al
             did_not_go_through += 1
 
     match_count = len(cycle_requests)
+    completed_ids = survey_ids & feedback_by_semester.get(cycle, set())
     return {
         "cycle": cycle,
         "due": due,
@@ -292,9 +309,10 @@ def _cycle_metrics(cycle, professors, signup_rows, requests, courses_by_prof, al
         "outstandingReports": outstanding,
         "didNotGoThrough": did_not_go_through,
         "survey": {
-            "completed": 0,
-            "reachedSurvey": observed_after_request,
-            "rate": _rate(0, observed_after_request),
+            "completed": len(completed_ids),
+            "reachedSurvey": len(survey_ids),
+            "owed": len(survey_ids - completed_ids),
+            "rate": _rate(len(completed_ids), len(survey_ids)),
             "surveysStored": False,
         },
         "byRank": [
@@ -319,10 +337,17 @@ def get_kpis():
         reverse=True,
     )
     surveys_stored = _surveys_stored()
+    feedback_by_semester = _load_feedback()
     metrics = []
     for cycle in cycles:
         item = _cycle_metrics(
-            cycle, professors, signup_rows, requests, courses_by_prof, cycles
+            cycle,
+            professors,
+            signup_rows,
+            requests,
+            courses_by_prof,
+            cycles,
+            feedback_by_semester,
         )
         item["survey"]["surveysStored"] = surveys_stored
         metrics.append(item)

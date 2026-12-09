@@ -6,9 +6,10 @@ INSERT INTO users (username, email, password_hash) VALUES
   ('bob',   'bob@example.com',   'PLACEHOLDER-not-a-real-hash');
 
 -- hardcoded AC account for dev, so there is someone who can create the other accounts
--- password_hash is NULL (no password set), so it cannot log in until a set-password token is issued for it
+-- DEV ONLY: an AC login that deadlines apply to (dev_user bypasses them), for testing the real
+-- behaviour. It shares the other seed accounts' password. Remove before any real deployment.
 INSERT INTO users (username, email, password_hash) VALUES
-  ('ac_original', 'ac_original@example.com', NULL);
+  ('ac_original', 'ac_original@example.com', 'scrypt:32768:8:1$mAGnCIkLHbZBt0Cf$81bf5bbc595b5ec17c727a2b67a1e336992dce42add1bb3f10d39c12af15e77a5b554e9f3623690a1ba23a7bb735c19fe2adf51654b67fd6bb3d88d1dd868636');
 
 INSERT INTO professors (professor_id, professor_name)
   SELECT id, 'Dev Original AC' FROM users WHERE username = 'ac_original';
