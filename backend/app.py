@@ -67,7 +67,11 @@ PROFESSOR_SELECT = f"""
         ac.ac_id IS NOT NULL AS is_ac_member
     FROM professors AS p
     JOIN users u ON u.id = p.professor_id
-    LEFT JOIN observees o ON o.observee_id = p.professor_id
+    LEFT JOIN (
+        SELECT observee_id, MAX(hiring_sem) AS hiring_sem
+        FROM observees
+        GROUP BY observee_id
+    ) o ON o.observee_id = p.professor_id
     LEFT JOIN assessment_committee ac ON ac.ac_id = p.professor_id
 """
 OBSERVEE_SELECT = f"""
