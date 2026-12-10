@@ -1,5 +1,6 @@
-# CS4485-assessment-helper
+# CS4485-assessment-helper 
 
+**IMPORTANT: This is not the README.md that completely explains setup with api keys and credentials. We submitted that README.md in elearning since we did not want to push api keys and credentials to a public repository**
 A web application designed to simplify faculty teaching evaluations and classroom observations at the University of Texas at Dallas.
 
 The application allows Assessment Committee (AC) members and faculty to manage evaluation cycles, observation requests, observer assignments, and observation reports.
